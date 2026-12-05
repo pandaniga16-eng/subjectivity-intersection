@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SIEL Trinity — LIVE</title>
+<title>Subjectivity Intersection Study Hub — Independent &amp; Unofficial</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:system-ui,sans-serif;background:#080c14;color:#e7e9ea}
@@ -110,7 +110,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,[role=button]:fo
 <body>
 <div class="app">
 <div class="top"><div class="tabs"><div class="tab active" id="tab-feed" onclick="switchTab('feed')">For you</div><div class="tab" id="tab-comm" onclick="switchTab('comm')">Groups</div><div class="tab" id="tab-notes" onclick="switchTab('notes')">Notes</div></div></div>
-<div class="appHeader"><span>◈ SIEL Trinity</span><span id="topCounter">0 / 1000</span><span id="onlineStatus" style="margin-left:8px;font-size:11px;color:#60a5fa">● LIVE</span></div>
+<div class="appHeader"><span>◈ Subjectivity Study Hub</span><span id="topCounter">0 / 1000</span><span id="onlineStatus" style="margin-left:8px;font-size:11px;color:#60a5fa">● LIVE</span></div>
+<div role="note" aria-label="Independent, unofficial study space; not affiliated with SIEL" style="padding:8px 14px;text-align:center;font-size:12px;line-height:1.4;color:#9bb0ca;border-bottom:1px solid rgba(148,181,224,.16)">Independent, unofficial study space. Not affiliated with SIEL.</div>
 <div id="view-feed"><div class="header"><div style="font-weight:800">For you</div><div style="font-size:12px" id="postCount">0 posts</div></div><div id="postsList"></div><div style="height:100px"></div></div>
 <div id="view-comm" style="display:none"><div class="header"><div style="font-weight:800">Groups — Max 6 in call</div><div style="font-size:12px" id="groupCount">0 groups</div></div><div style="padding:12px 16px;display:flex;gap:10px;border-bottom:1px solid #1e293b"><input id="newGroupName" class="input" placeholder="Create new group" style="flex:1"><button type="button" class="btn-white btn" id="createGroupBtn">Create</button></div><div id="groupsList"></div><div style="height:100px"></div></div>
 <div id="view-notes" style="display:none">
