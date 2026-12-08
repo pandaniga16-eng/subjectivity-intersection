@@ -181,6 +181,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,[role=button]:fo
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, doc, updateDoc, arrayUnion, arrayRemove, increment, deleteDoc, serverTimestamp, setDoc, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { escapeHTML, safeImageSrc } from "./xss-safe.mjs";
 const firebaseConfig = {
   apiKey: "AIzaSyBxIpjPvzWkviC_PxsZGHh0HEDBHw-cpww",
   authDomain: "siel-trinity.firebaseapp.com",
@@ -214,7 +215,7 @@ window.viewGroupPhoto = function(){
   document.getElementById('viewPhotoName').textContent = g.name;
   document.getElementById('viewPhotoSub').textContent = g.members.length + ' members • Admin: ' + (g.admin||'').split('@')[0];
   if(g.groupPhoto){
-    document.getElementById('viewPhotoImg').src = g.groupPhoto;
+    document.getElementById('viewPhotoImg').src = safeImageSrc(g.groupPhoto);
   } else {
     document.getElementById('viewPhotoImg').src = '';
     document.getElementById('viewPhotoImg').alt = '◈ No photo yet';
@@ -229,7 +230,7 @@ window.viewGroupPhotoById = function(gid){
   document.getElementById('viewPhotoName').textContent = g.name;
   document.getElementById('viewPhotoSub').textContent = g.members.length + ' members • Admin: ' + (g.admin||'').split('@')[0];
   if(g.groupPhoto){
-    document.getElementById('viewPhotoImg').src = g.groupPhoto;
+    document.getElementById('viewPhotoImg').src = safeImageSrc(g.groupPhoto);
   } else {
     document.getElementById('viewPhotoImg').src = '';
   }
@@ -272,8 +273,8 @@ async function startLocalVideo(){
 }
 function addVideoBox(id, label, stream, isMe){
   let grid=document.getElementById('videosGrid');
-  if(document.getElementById('box-'+id)){ if(stream){ let v=document.getElementById('vid-'+id); if(v) v.srcObject=stream; } let lbl=document.querySelector('#box-'+id+' .videoLabel'); if(lbl && !label.includes('Connecting')) lbl.textContent=label; return; }
-  let div=document.createElement('div'); div.className='videoBox'+(isMe?' me':''); div.id='box-'+id; div.innerHTML=`<video id="vid-${id}" autoplay playsinline ${isMe?'muted':''}></video><div class="videoLabel">${label}</div>`; grid.appendChild(div); let v=document.getElementById('vid-'+id); if(stream) v.srcObject=stream; updateMemberCount();
+  if(document.getElementById('box-'+id)){ if(stream){ let v=document.getElementById('vid-'+id); if(v) v.srcObject=stream; } let box=document.getElementById('box-'+id); let lbl=box?.querySelector('.videoLabel'); if(lbl && !label.includes('Connecting')) lbl.textContent=label; return; }
+  let div=document.createElement('div'); div.className='videoBox'+(isMe?' me':''); div.id='box-'+id; let video=document.createElement('video'); video.id='vid-'+id; video.autoplay=true; video.playsInline=true; video.muted=!!isMe; let caption=document.createElement('div'); caption.className='videoLabel'; caption.textContent=label; div.append(video,caption); grid.appendChild(div); let v=document.getElementById('vid-'+id); if(stream) v.srcObject=stream; updateMemberCount();
 }
 function removeVideoBox(id){ let el=document.getElementById('box-'+id); if(el) el.remove(); updateMemberCount(); }
 function updateMemberCount(){ let c=document.getElementById('videosGrid').children.length; document.getElementById('callMembers').textContent = c + ' / '+MAX_PEOPLE+' in call • Encrypted'; if(c >= MAX_PEOPLE){ document.getElementById('limitBanner').classList.add('show'); } else { document.getElementById('limitBanner').classList.remove('show'); } }
@@ -334,7 +335,7 @@ function compressImage(file, callback){
   if(file.size <= 1500 * 1024){ let r=new FileReader(); r.onload=e=>callback(e.target.result); r.readAsDataURL(file); return; }
   let reader=new FileReader(); reader.onload=function(e){ let img=new Image(); img.onload=function(){ let canvas=document.createElement('canvas'); let maxW=2560; let scale=Math.min(1, maxW/img.width); canvas.width=img.width*scale; canvas.height=img.height*scale; let ctx=canvas.getContext('2d'); ctx.drawImage(img,0,0,canvas.width,canvas.height); let compressed=canvas.toDataURL('image/jpeg',0.95); callback(compressed); }; img.src=e.target.result; }; reader.readAsDataURL(file);
 }
-document.getElementById('postImage').addEventListener('change',function(e){ let f=e.target.files[0]; if(!f) return; compressImage(f,function(compressed){ pendingPostImg=compressed; document.getElementById('postImgPreview').innerHTML='<img src="'+pendingPostImg+'" style="width:100%;border-radius:12px;max-height:600px;object-fit:contain;background:#000">'; }); });
+document.getElementById('postImage').addEventListener('change',function(e){ let f=e.target.files[0]; if(!f) return; compressImage(f,function(compressed){ pendingPostImg=compressed; let preview=document.getElementById('postImgPreview'); let img=document.createElement('img'); img.src=safeImageSrc(pendingPostImg); img.style.cssText='width:100%;border-radius:12px;max-height:600px;object-fit:contain;background:#000'; preview.replaceChildren(img); }); });
 document.getElementById('gImage').addEventListener('change',function(e){ let f=e.target.files[0]; if(!f || !curGroup) return; compressImage(f, async function(compressed){ await updateDoc(doc(db,'groups',curGroup.id), { msgs: arrayUnion({id:'msg_'+Date.now()+'_'+Math.random().toString(36).slice(2), email:currentUser,name:currentUser.split('@')[0],text:'',image:compressed,time:{seconds:Date.now()/1000}}), members: arrayUnion(currentUser), updatedAt:serverTimestamp() }); }); e.target.value=''; });
 document.getElementById('gGroupImage').addEventListener('change',function(e){
   let f=e.target.files[0]; if(!f || !curGroup) return; if(!isGroupAdmin(curGroup)){ alert('Only admin can change photo'); return; }
@@ -347,10 +348,10 @@ document.getElementById('closeCommentBtn').onclick=()=>{ document.getElementById
 document.getElementById('publishBtn').onclick = async ()=>{ let bodyEl=document.getElementById('postBody'); let body=bodyEl.value.trim(); if(!currentUser){ alert('Login first'); return; } if(!body && !pendingPostImg){ alert('Write something'); return; } try{ await addDoc(collection(db,'posts'), { body, image:pendingPostImg||null, email:currentUser, time:serverTimestamp(), likes:0, likedBy:[], comments:[] }); bodyEl.value=''; pendingPostImg=null; document.getElementById('postImgPreview').innerHTML=''; document.getElementById('postImage').value=''; document.getElementById('postModal').classList.remove('show'); }catch(e){ alert(e.message); } };
 async function likePost(id){ let post = postsCache.find(p=>p.id===id); if(!post) return; let ref=doc(db,'posts',id); if(post.likedBy && post.likedBy.includes(currentUser)){ await updateDoc(ref, { likedBy: arrayRemove(currentUser), likes: increment(-1) }); }else{ await updateDoc(ref, { likedBy: arrayUnion(currentUser), likes: increment(1) }); } }
 async function deletePost(id){ let post = postsCache.find(p=>p.id===id); if(!post) return; if(post.email.toLowerCase()!==currentUser.toLowerCase()){ alert('Only author'); return; } if(confirm('Delete?')) await deleteDoc(doc(db,'posts',id)); }
-function openCommentModal(id){ let p=postsCache.find(x=>x.id===id); if(!p) return; curCommentPostId=id; let name=(p.email||'anon').split('@')[0]; document.getElementById('commentPostPreview').innerHTML=`<div style="display:flex;gap:8px"><div class="avatar" style="width:32px;height:32px;font-size:12px">${name[0].toUpperCase()}</div><div style="flex:1"><b>@${name}</b><div style="margin-top:4px">${p.body||''}</div></div></div>`; let comments=p.comments||[]; document.getElementById('commentsList').innerHTML = comments.length? comments.map(c=>`<div style="padding:8px;border-bottom:1px solid #222"><b>@${c.name}</b> ${c.text} <span style="font-size:10px;color:#94a3b8">${formatTime({seconds:c.time/1000})}</span></div>`).join('') : '<div style="padding:20px;text-align:center;color:#555">No comments</div>'; document.getElementById('commentModal').classList.add('show'); }
+function openCommentModal(id){ let p=postsCache.find(x=>x.id===id); if(!p) return; curCommentPostId=id; let name=(p.email||'anon').split('@')[0]; document.getElementById('commentPostPreview').innerHTML=`<div style="display:flex;gap:8px"><div class="avatar" style="width:32px;height:32px;font-size:12px">${escapeHTML(name[0]?.toUpperCase()||'')}</div><div style="flex:1"><b>@${escapeHTML(name)}</b><div style="margin-top:4px">${escapeHTML(p.body||'')}</div></div></div>`; let comments=p.comments||[]; document.getElementById('commentsList').innerHTML = comments.length? comments.map(c=>`<div style="padding:8px;border-bottom:1px solid #222"><b>@${escapeHTML(c.name)}</b> ${escapeHTML(c.text)} <span style="font-size:10px;color:#94a3b8">${formatTime({seconds:c.time/1000})}</span></div>`).join('') : '<div style="padding:20px;text-align:center;color:#555">No comments</div>'; document.getElementById('commentModal').classList.add('show'); }
 document.getElementById('submitCommentBtn').onclick = async ()=>{ let txt=document.getElementById('commentText').value.trim(); if(!txt) return; let ref=doc(db,'posts',curCommentPostId); let comment={ name:currentUser.split('@')[0], text:txt, email:currentUser, time:Date.now() }; await updateDoc(ref, { comments: arrayUnion(comment) }); document.getElementById('commentText').value=''; };
 document.getElementById('createGroupBtn').onclick = async ()=>{ let name=document.getElementById('newGroupName').value.trim(); if(!name){ alert('Enter name'); return; } await addDoc(collection(db,'groups'), { name, admin:currentUser, members:[currentUser], callActive:false, groupPhoto:null, msgs:[{id:'create_'+Date.now(), email:'system',name:'System',text:'Group '+name+' created by '+currentUser.split('@')[0],time:{seconds:Date.now()/1000}}], updatedAt:serverTimestamp(), createdAt:serverTimestamp() }); document.getElementById('newGroupName').value=''; };
-function openGroup(id){ let g=groupsCache.find(x=>x.id===id); if(!g) return; curGroup=g; document.getElementById('gName').textContent=g.name; document.getElementById('gInfo').textContent=`${g.members.length} members • Max 6 in call`; document.getElementById('joinBtn').style.display=g.members.includes(currentUser)?'none':'block'; let av=document.getElementById('gAvatar'); if(g.groupPhoto){ av.innerHTML=`<img src="${g.groupPhoto}">`; } else { av.innerHTML='◈'; } document.getElementById('groupModal').classList.add('show'); renderGroupMsgs(); checkLiveBanner(); }
+function openGroup(id){ let g=groupsCache.find(x=>x.id===id); if(!g) return; curGroup=g; document.getElementById('gName').textContent=g.name; document.getElementById('gInfo').textContent=`${g.members.length} members • Max 6 in call`; document.getElementById('joinBtn').style.display=g.members.includes(currentUser)?'none':'block'; let av=document.getElementById('gAvatar'); av.replaceChildren(); let photo=safeImageSrc(g.groupPhoto); if(photo){ let img=document.createElement('img'); img.src=photo; av.appendChild(img); } else { av.textContent='◈'; } document.getElementById('groupModal').classList.add('show'); renderGroupMsgs(); checkLiveBanner(); }
 document.getElementById('closeGroupBtn').onclick=()=>{ document.getElementById('groupModal').classList.remove('show'); curGroup=null; }
 document.getElementById('joinBtn').onclick= async ()=>{ if(!curGroup) return; if(!curGroup.members.includes(currentUser)){ await updateDoc(doc(db,'groups',curGroup.id), { members: arrayUnion(currentUser), msgs: arrayUnion({id:'join_'+Date.now(), email:'system',name:'System',text:`👋 ${currentUser.split('@')[0]} joined`,time:{seconds:Date.now()/1000}}), updatedAt:serverTimestamp() }); } document.getElementById('joinBtn').style.display='none'; };
 function checkLiveBanner(){ if(!curGroup) return; let fresh = groupsCache.find(x=>x.id===curGroup.id) || curGroup; let banner = document.getElementById('liveCallBanner'); if(fresh.callActive){ banner.style.display='flex'; document.getElementById('liveCallText').textContent = `LIVE by ${fresh.callStartedBy||'someone'}`; } else { banner.style.display='none'; } }
@@ -392,17 +393,17 @@ window.deleteCurrentMsg = async function(){
 function renderGroupMsgs(){
   if(!curGroup) return; let fresh = groupsCache.find(x=>x.id===curGroup.id) || curGroup;
   document.getElementById('gMsgs').innerHTML=(fresh.msgs||[]).map((m,idx)=>{
-    if(m.email==='system'){ return `<div class="bub system">${m.text} <span style="font-size:10px">${formatTime(m.time)}</span></div>`; }
-    let img = m.image ? `<img src="${m.image}" class="group-media" loading="lazy">` : '';
+    if(m.email==='system'){ return `<div class="bub system">${escapeHTML(m.text)} <span style="font-size:10px">${escapeHTML(formatTime(m.time))}</span></div>`; }
+    let imageSrc=safeImageSrc(m.image); let img = imageSrc ? `<img src="${escapeHTML(imageSrc)}" class="group-media" loading="lazy">` : '';
     let time = formatTime(m.time);
     let edited = m.edited ? ' (edited)' : '';
-    let msgId = m.id || ('idx_'+idx);
-    return `<div class="bub ${m.email===currentUser?'me':'other'}" onclick="window.openMsgActions('${msgId}', ${idx})">
-      <div style="font-weight:700;font-size:12px">${m.name||m.email?.split('@')[0]}</div>
-      <div>${m.text||''}<span style="font-size:11px;opacity:0.6">${edited}</span></div>${img}
-      <div style="font-size:10px;color:${m.email===currentUser?'#e0e7ff':'#94a3b8'};margin-top:6px;text-align:right">${time} ${m.email===currentUser?'✓✓':''}</div>
+    return `<div class="bub ${m.email===currentUser?'me':'other'}" data-msg-index="${idx}">
+      <div style="font-weight:700;font-size:12px">${escapeHTML(m.name||m.email?.split('@')[0])}</div>
+      <div>${escapeHTML(m.text||'')}<span style="font-size:11px;opacity:0.6">${edited}</span></div>${img}
+      <div style="font-size:10px;color:${m.email===currentUser?'#e0e7ff':'#94a3b8'};margin-top:6px;text-align:right">${escapeHTML(time)} ${m.email===currentUser?'✓✓':''}</div>
     </div>`;
   }).join('');
+  document.getElementById('gMsgs').querySelectorAll('[data-msg-index]').forEach(el=>el.onclick=()=>{ const idx=Number(el.getAttribute('data-msg-index')); const msg=fresh.msgs[idx]; if(msg) window.openMsgActions(msg.id||('idx_'+idx),idx); });
   let box=document.getElementById('gMsgs'); setTimeout(()=>box.scrollTop=box.scrollHeight,30); checkLiveBanner();
 }
 document.getElementById('sendGroupBtn').onclick= async ()=>{ if(!curGroup) return; let txt=document.getElementById('gInput').value.trim(); if(!txt) return; await updateDoc(doc(db,'groups',curGroup.id), { msgs: arrayUnion({id:'msg_'+Date.now()+'_'+Math.random().toString(36).slice(2), email:currentUser,name:currentUser.split('@')[0],text:txt,time:{seconds:Date.now()/1000}}), members: arrayUnion(currentUser), updatedAt:serverTimestamp() }); document.getElementById('gInput').value=''; };
@@ -410,8 +411,9 @@ function renderPosts(){
   let plist=document.getElementById('postsList');
   if(postsCache.length===0){ plist.innerHTML='<div style="padding:60px;text-align:center;color:#555">No posts</div>'; return; }
   plist.innerHTML=postsCache.map(p=>{
-    let name=(p.email||'anon').split('@')[0]; let isLiked = p.likedBy && p.likedBy.includes(currentUser); let id = p.id; let isAuthor = p.email && currentUser && p.email.toLowerCase() === currentUser.toLowerCase(); let deleteBtn = isAuthor ? `<div class="action" data-del="${id}" style="margin-left:auto;color:#f15c6d">🗑 Delete</div>` : ``;
-    return `<div class="post-card"><div style="display:flex;gap:12px"><div class="avatar">${name[0].toUpperCase()}</div><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><div style="font-weight:700">@${name}</div><div style="font-size:11px;color:#94a3b8">${formatTime(p.time)}</div></div>${p.body?`<div style="margin-top:6px;white-space:pre-wrap;word-break:break-word">${p.body}</div>`:''}${p.image?`<img src="${p.image}" style="width:100%;border-radius:12px;margin-top:10px;max-height:800px;object-fit:contain;background:#000">`:''}<div class="post-actions"><div class="action ${isLiked?'liked':''}" data-like="${id}"><span>${isLiked?'❤️':'♡'}</span><span>${p.likes||0}</span></div><div class="action" data-comment="${id}"><span>💬</span><span>${p.comments?.length||0}</span></div>${deleteBtn}</div></div></div></div>`;
+    let name=(p.email||'anon').split('@')[0]; let isLiked = p.likedBy && p.likedBy.includes(currentUser); let id = p.id; let safeId=escapeHTML(id); let isAuthor = p.email && currentUser && p.email.toLowerCase() === currentUser.toLowerCase(); let deleteBtn = isAuthor ? `<div class="action" data-del="${safeId}" style="margin-left:auto;color:#f15c6d">🗑 Delete</div>` : ``;
+    let imageSrc=safeImageSrc(p.image);
+    return `<div class="post-card"><div style="display:flex;gap:12px"><div class="avatar">${escapeHTML(name[0]?.toUpperCase()||'')}</div><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><div style="font-weight:700">@${escapeHTML(name)}</div><div style="font-size:11px;color:#94a3b8">${escapeHTML(formatTime(p.time))}</div></div>${p.body?`<div style="margin-top:6px;white-space:pre-wrap;word-break:break-word">${escapeHTML(p.body)}</div>`:''}${imageSrc?`<img src="${escapeHTML(imageSrc)}" style="width:100%;border-radius:12px;margin-top:10px;max-height:800px;object-fit:contain;background:#000">`:''}<div class="post-actions"><div class="action ${isLiked?'liked':''}" data-like="${safeId}"><span>${isLiked?'❤️':'♡'}</span><span>${escapeHTML(p.likes||0)}</span></div><div class="action" data-comment="${safeId}"><span>💬</span><span>${escapeHTML(p.comments?.length||0)}</span></div>${deleteBtn}</div></div></div></div>`;
   }).join('');
   plist.querySelectorAll('[data-like]').forEach(el=> el.onclick=()=> likePost(el.getAttribute('data-like')));
   plist.querySelectorAll('[data-comment]').forEach(el=> el.onclick=()=> openCommentModal(el.getAttribute('data-comment')));
@@ -420,17 +422,18 @@ function renderPosts(){
 function renderGroups(){
   let sorted=[...groupsCache].sort((a,b)=> (b.updatedAt?.seconds||0)-(a.updatedAt?.seconds||0));
   document.getElementById('groupsList').innerHTML=sorted.map(g=>{
-    let last=g.msgs && g.msgs[g.msgs.length-1]; let preview = last ? (last.image?'Photo' : last.text.slice(0,60)) : 'Tap to open';
+    let last=g.msgs && g.msgs[g.msgs.length-1]; let preview = last ? (last.image?'Photo' : String(last.text??'').slice(0,60)) : 'Tap to open';
     let isMember = g.members && g.members.includes(currentUser); let liveBadge = g.callActive ? `<div style="margin-top:6px;background:#2563eb;color:#fff;padding:4px 10px;border-radius:9999px;font-size:11px;font-weight:800;display:inline-flex;align-items:center;gap:4px"><span class="live-dot"></span>LIVE JOIN</div>` : '';
-    let avatar = g.groupPhoto ? `<img src="${g.groupPhoto}">` : '◈';
-    return `<div class="group-item"><div class="group-avatar" onclick="event.stopPropagation(); window.viewGroupPhotoById('${g.id}')">${avatar}</div><div style="flex:1;min-width:0" data-open="${g.id}"><div style="font-weight:700">${g.name} ${g.callActive? '◈':''}</div><div style="font-size:11px;color:#60a5fa">Admin: ${(g.admin||'').split('@')[0]} ${isMember?'• Member':'• Max 6'}</div><div style="font-size:13px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${preview}</div>${liveBadge}</div><div class="group-dots" data-dots="${g.id}">⋮</div><div class="group-menu" id="menu-${g.id}"><div class="menu-item" data-action="view" data-gid="${g.id}">👁 View group photo</div><div class="menu-item" data-action="photo" data-gid="${g.id}">🖼️ ${g.admin===currentUser?'Change photo':' '}</div><div class="menu-item" data-action="delete" data-gid="${g.id}">🗑 ${g.admin===currentUser?'Delete Group':'Exit Group'}</div></div></div>`;
+    let groupId=escapeHTML(g.id); let photo=safeImageSrc(g.groupPhoto); let avatar = photo ? `<img src="${escapeHTML(photo)}">` : '◈';
+    return `<div class="group-item"><div class="group-avatar" data-photo-view="${groupId}">${avatar}</div><div style="flex:1;min-width:0" data-open="${groupId}"><div style="font-weight:700">${escapeHTML(g.name)} ${g.callActive? '◈':''}</div><div style="font-size:11px;color:#60a5fa">Admin: ${escapeHTML((g.admin||'').split('@')[0])} ${isMember?'• Member':'• Max 6'}</div><div style="font-size:13px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHTML(preview)}</div>${liveBadge}</div><div class="group-dots" data-dots="${groupId}">⋮</div><div class="group-menu" id="menu-${groupId}"><div class="menu-item" data-action="view" data-gid="${groupId}">👁 View group photo</div><div class="menu-item" data-action="photo" data-gid="${groupId}">🖼️ ${g.admin===currentUser?'Change photo':' '}</div><div class="menu-item" data-action="delete" data-gid="${groupId}">🗑 ${g.admin===currentUser?'Delete Group':'Exit Group'}</div></div></div>`;
   }).join('');
+  document.querySelectorAll('[data-photo-view]').forEach(el=>el.onclick=e=>{ e.stopPropagation(); window.viewGroupPhotoById(el.getAttribute('data-photo-view')); });
   document.querySelectorAll('[data-open]').forEach(el=>{ el.onclick=(e)=>{ if(e.target.closest('.group-dots') || e.target.closest('.group-avatar')) return; openGroup(el.getAttribute('data-open')); } });
   document.querySelectorAll('[data-dots]').forEach(el=>{ el.onclick=(e)=>{ e.stopPropagation(); let gid=el.getAttribute('data-dots'); document.querySelectorAll('.group-menu').forEach(m=>m.classList.remove('show')); document.getElementById('menu-'+gid).classList.add('show'); document.getElementById('overlay').classList.add('show'); } });
   document.querySelectorAll('.group-menu .menu-item').forEach(item=>{
     item.onclick=async(e)=>{
       e.stopPropagation(); let gid=item.getAttribute('data-gid'); let action=item.getAttribute('data-action'); document.getElementById('overlay').classList.remove('show'); document.querySelectorAll('.group-menu').forEach(m=>m.classList.remove('show'));
-      let g=groupsCache.find(x=>x.id===gid);
+      let g=groupsCache.find(x=>x.id===gid); if(!g) return;
       if(action==='view'){
         window.viewGroupPhotoById(gid);
       } else if(action==='photo'){
@@ -460,7 +463,7 @@ function renderGroups(){
 }
 document.getElementById('overlay').onclick=()=>{ document.getElementById('overlay').classList.remove('show'); document.querySelectorAll('.group-menu').forEach(m=>m.classList.remove('show')); };
 document.getElementById('msgActionModal').onclick=(e)=>{ if(e.target.id==='msgActionModal') closeMsgActions(); };
-function renderNotes(){ document.getElementById('notesList').innerHTML=notesCache.slice().reverse().map(n=>`<div style="padding:14px 16px;border-bottom:1px solid #1e293b"><div style="font-weight:700">${n.form}</div><div style="margin-top:4px;white-space:pre-wrap">${n.body}</div><div style="font-size:10px;color:#64748b;margin-top:6px">${formatTime(n.time)}</div></div>`).join('')||'<div style="padding:40px;text-align:center;color:#555">No personal notes yet</div>'; }
+function renderNotes(){ document.getElementById('notesList').innerHTML=notesCache.slice().reverse().map(n=>`<div style="padding:14px 16px;border-bottom:1px solid #1e293b"><div style="font-weight:700">${escapeHTML(n.form)}</div><div style="margin-top:4px;white-space:pre-wrap">${escapeHTML(n.body)}</div><div style="font-size:10px;color:#64748b;margin-top:6px">${escapeHTML(formatTime(n.time))}</div></div>`).join('')||'<div style="padding:40px;text-align:center;color:#555">No personal notes yet</div>'; }
 document.getElementById('saveNoteBtn').onclick= async ()=>{ let text=document.getElementById('noteText').value.trim(); if(!text){ alert('Write note'); return; } await addDoc(collection(db,'notes'), {form:'Personal', body:text, email:currentUser, time:serverTimestamp()}); document.getElementById('noteText').value=''; };
 onSnapshot(query(collection(db,'posts'), orderBy('time','desc')), (snap)=>{ postsCache = snap.docs.map(d=> ({id:d.id, ...d.data()})); document.getElementById('onlineStatus').textContent='● LIVE'; updateCounters(); renderPosts(); });
 onSnapshot(collection(db,'trinity_users'), (snap)=>{ peopleCache = snap.docs.map(d=> d.data()); updateCounters(); });
